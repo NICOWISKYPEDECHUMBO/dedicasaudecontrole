@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cronograma de Atendimento</title>
+<style>
+  :root {
+    --verde: #1a7a52; --verde-light: #e6f4ef; --verde-mid: #2ea87a;
+    --cinza-borda: #e5e7eb; --cinza-light: #f3f4f6;
+    --texto: #111827; --texto-muted: #6b7280;
+    --header-h: 64px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; background: #f0f2f5; color: var(--texto); }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; height: var(--header-h);
+    background: var(--verde); color: #fff;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; z-index: 1000; box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+  .logo svg { width: 24px; height: 24px; }
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  .header-stats { display: flex; gap: 20px; }
+  .hstat { text-align: center; }
+  .hstat .val { font-size: 20px; font-weight: 700; line-height: 1; }
+  .hstat .lbl { font-size: 10px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 2px; }
+  .btn-new {
+    background: rgba(255,255,255,0.18); border: 1.5px solid rgba(255,255,255,0.5);
+    color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; gap: 6px;
+  }
+  .btn-new:hover { background: rgba(255,255,255,0.28); }
+  #sync-status { display: flex; align-items: center; gap: 6px; font-size: 11px; opacity: 0.85; white-space: nowrap; }
+  #sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #6ee7b7; flex-shrink: 0; }
+  #sync-dot.syncing { background: #facc15; animation: pulse 0.8s infinite alternate; }
+  #sync-dot.error { background: #f87171; }
+  @keyframes pulse { from { opacity:1; } to { opacity:0.3; } }
+
+  #config-banner {
+    position: fixed; top: var(--header-h); left: 0; right: 0; z-index: 998;
+    background: #fef3c7; border-bottom: 2px solid #f59e0b;
+    padding: 10px 20px; display: flex; align-items: center; gap: 12px; font-size: 13px;
+  }
+  #config-banner b { color: #92400e; }
+  #config-banner a { color: #1e40af; text-decoration: underline; cursor: pointer; font-weight: 600; }
+  #config-banner .dismiss { margin-left: auto; cursor: pointer; font-size: 20px; color: #92400e; line-height: 1; }
+
+  .toolbar {
+    position: fixed; left: 0; right: 0; z-index: 997;
+    background: #fff; border-bottom: 1px solid var(--cinza-borda);
+    display: flex; align-items: center; gap: 10px; padding: 8px 16px;
+  }
+  .toolbar input[type=text] {
+    border: 1px solid var(--cinza-borda); border-radius: 7px;
+    padding: 6px 10px 6px 32px; font-size: 13px; width: 220px; outline: none;
+    background: var(--cinza-light) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' fill='none' stroke='%236b7280' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E") no-repeat 9px center;
+  }
+  .toolbar input[type=text]:focus { border-color: var(--verde-mid); background-color: #fff; }
+  .toolbar select { border: 1px solid var(--cinza-borda); border-radius: 7px; padding: 6px 10px; font-size: 13px; background: var(--cinza-light); outline: none; cursor: pointer; }
+  .toolbar select:focus { border-color: var(--verde-mid); }
+  .toolbar-info { margin-left: auto; font-size: 12px; color: var(--texto-muted); }
+  .btn-cfg { background: none; border: 1px solid var(--cinza-borda); border-radius: 7px; padding: 5px 10px; font-size: 12px; cursor: pointer; color: var(--texto-muted); display: flex; align-items: center; gap: 5px; }
+  .btn-cfg:hover { background: var(--cinza-light); }
+
+  .table-wrap { overflow-x: auto; padding-bottom: 60px; }
+  table { border-collapse: collapse; min-width: 100%; background: #fff; }
+  thead { position: sticky; top: 0; z-index: 50; }
+
+  /* CABEÇALHO IGUAL À PLANILHA — linha única */
+  thead tr th {
+    background: #1f2d40; color: #fff;
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700;
+    padding: 9px 7px; border-right: 1px solid rgba(255,255,255,0.12);
+    white-space: nowrap; text-align: center; vertical-align: middle;
+  }
+  thead tr th.th-fix {
+    position: sticky; left: 0; z-index: 10;
+  }
+  /* grupos de cor no cabeçalho */
+  th.g-fin    { background: #243040; min-width: 80px; }
+  th.g-emp    { background: #1f2d40; min-width: 220px; text-align: left; padding-left: 10px; }
+  th.g-contrato { background: #1a3560; }
+  th.g-docs   { background: #0f4a2e; }
+  th.g-vistoria { background: #3a1555; }
+  th.g-nr1    { background: #5a2a08; }
+  th.g-entrega{ background: #0e3868; }
+
+  tbody tr { border-bottom: 1px solid var(--cinza-borda); }
+  tbody tr:hover { background: #f8faff; }
+  tbody tr.is-fin { opacity: 0.6; background: #f0faf5 !important; }
+  tbody tr.is-fin:hover { opacity: 0.78; }
+
+  td { padding: 0; vertical-align: middle; border-right: 1px solid var(--cinza-borda); }
+
+  td.td-emp {
+    position: sticky; left: 0; background: #fff; z-index: 5;
+    min-width: 220px; max-width: 280px; padding: 5px 8px 5px 10px;
+    border-right: 2px solid var(--cinza-borda);
+  }
+  tbody tr.is-fin td.td-emp { background: #f0faf5; }
+  tbody tr:hover td.td-emp { background: #f8faff; }
+
+  td.td-fin { text-align: center; width: 80px; padding: 6px; }
+  td.td-fin input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--verde); cursor: pointer; }
+
+  td.td-sel { text-align: center; min-width: 100px; padding: 2px 3px; }
+  td.td-sel select {
+    border: none; background: transparent; font-size: 12px; width: 100%;
+    text-align: center; cursor: pointer; padding: 5px 2px; border-radius: 4px; outline: none;
+  }
+  td.td-sel select:hover { background: var(--cinza-light); }
+  td.td-sel select:focus { background: #e0f2fe; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+
+  td.td-txt { min-width: 120px; padding: 2px 4px; }
+  td.td-txt input {
+    border: none; background: transparent; font-size: 12px; width: 100%;
+    padding: 5px 5px; border-radius: 4px; outline: none; color: var(--texto);
+  }
+  td.td-txt input:hover { background: var(--cinza-light); }
+  td.td-txt input:focus { background: #e0f2fe; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+
+  td.td-date { min-width: 130px; padding: 2px 3px; text-align: center; }
+  td.td-date input[type=date] {
+    border: none; background: transparent; font-size: 12px; width: 100%;
+    padding: 5px 2px; border-radius: 4px; outline: none; cursor: pointer;
+  }
+  td.td-date input:hover { background: var(--cinza-light); }
+  td.td-date input:focus { background: #e0f2fe; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+
+  td.td-evt { min-width: 170px; padding: 2px 4px; }
+  td.td-evt input {
+    border: none; background: transparent; font-size: 12px; width: 100%;
+    padding: 5px 5px; border-radius: 4px; outline: none;
+  }
+  td.td-evt input:hover { background: var(--cinza-light); }
+  td.td-evt input:focus { background: #e0f2fe; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+
+  .emp-nome input {
+    font-weight: 600; font-size: 13px; width: 100%;
+    border: none; background: transparent; outline: none; padding: 2px 0; color: var(--texto);
+  }
+  .emp-nome input:focus { background: #e0f2fe; border-radius: 3px; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+  .emp-fan input {
+    font-size: 11px; width: 100%; border: none; background: transparent;
+    outline: none; color: var(--texto-muted); padding: 1px 0;
+  }
+  .emp-fan input:focus { background: #e0f2fe; border-radius: 3px; box-shadow: inset 0 0 0 2px var(--verde-mid); }
+
+  .empty-row td { text-align: center; padding: 60px 20px; color: var(--texto-muted); font-size: 15px; border: none; }
+  .add-row {
+    display: flex; align-items: center; gap: 8px; padding: 12px 18px;
+    color: var(--verde); font-weight: 600; font-size: 13px; cursor: pointer;
+    border-top: 1px dashed var(--cinza-borda); background: var(--verde-light);
+  }
+  .add-row:hover { background: #c6ead9; }
+
+  /* MODAL CONFIG */
+  .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 4000; display: none; align-items: center; justify-content: center; }
+  .modal-back.open { display: flex; }
+  .modal { background: #fff; border-radius: 14px; padding: 28px 30px; width: min(560px,95vw); max-height: 90vh; overflow-y: auto; box-shadow: 0 12px 50px rgba(0,0,0,0.25); }
+  .modal h2 { font-size: 18px; margin-bottom: 6px; }
+  .modal .sub { font-size: 13px; color: var(--texto-muted); margin-bottom: 20px; line-height: 1.5; }
+  .steps { counter-reset: step; display: flex; flex-direction: column; gap: 18px; margin-bottom: 24px; }
+  .step { display: flex; gap: 14px; align-items: flex-start; }
+  .step-num { width: 28px; height: 28px; border-radius: 50%; background: var(--verde); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
+  .step-body { flex: 1; }
+  .step-body b { display: block; font-size: 14px; margin-bottom: 4px; }
+  .step-body p { font-size: 12px; color: var(--texto-muted); line-height: 1.5; }
+  .step-body code { background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 4px; padding: 2px 6px; font-size: 12px; display: block; margin-top: 6px; word-break: break-all; max-height: 120px; overflow-y: auto; cursor: pointer; }
+  .inp-url { width: 100%; border: 1px solid var(--cinza-borda); border-radius: 8px; padding: 9px 12px; font-size: 13px; outline: none; margin-top: 8px; }
+  .inp-url:focus { border-color: var(--verde-mid); }
+  .modal-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; border-top: 1px solid var(--cinza-borda); padding-top: 16px; }
+  .btn-cancel2 { background: var(--cinza-light); border: none; border-radius: 8px; padding: 8px 18px; font-size: 13px; cursor: pointer; }
+  .btn-salvar { background: var(--verde); color: #fff; border: none; border-radius: 8px; padding: 8px 22px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn-salvar:hover { background: #0F6E56; }
+
+  #toast { position: fixed; bottom: 24px; right: 24px; background: #1f2d40; color: #fff; padding: 10px 20px; border-radius: 10px; font-size: 13px; font-weight: 500; display: none; z-index: 5000; box-shadow: 0 4px 20px rgba(0,0,0,0.22); }
+
+  td.td-del { text-align: center; width: 44px; padding: 4px; }
+  .btn-del { background: none; border: none; cursor: pointer; color: #d1d5db; padding: 4px 6px; border-radius: 5px; font-size: 16px; line-height: 1; transition: color 0.15s, background 0.15s; }
+  .btn-del:hover { color: #dc2626; background: #fee2e2; }
+  th.g-del { background: #1f2d40; width: 44px; }
+
+  /* MODAL CONFIRMAÇÃO DELETE */
+  .conf-back { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 6000; display: none; align-items: center; justify-content: center; }
+  .conf-back.open { display: flex; }
+  .conf-box { background: #fff; border-radius: 14px; padding: 28px 32px; max-width: 360px; width: 90%; text-align: center; box-shadow: 0 8px 40px rgba(0,0,0,0.22); }
+  .conf-box h3 { font-size: 17px; margin-bottom: 8px; }
+  .conf-box p { font-size: 13px; color: var(--texto-muted); margin-bottom: 22px; line-height: 1.5; }
+  .conf-btns { display: flex; gap: 10px; justify-content: center; }
+  .conf-btns button { border-radius: 8px; padding: 9px 24px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; }
+  .conf-cancel { background: var(--cinza-light); color: var(--texto); }
+  .conf-cancel:hover { background: #e5e7eb; }
+  .conf-ok { background: #dc2626; color: #fff; }
+  .conf-ok:hover { background: #b91c1c; }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #f0f2f5; }
+  ::-webkit-scrollbar-thumb { background: #c4c8d0; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+    Cronograma de Atendimento
+  </div>
+  <div class="header-right">
+    <div class="header-stats">
+      <div class="hstat"><div class="val" id="s-total">0</div><div class="lbl">Total</div></div>
+      <div class="hstat"><div class="val" id="s-and" style="color:#facc15">0</div><div class="lbl">Andamento</div></div>
+      <div class="hstat"><div class="val" id="s-fin" style="color:#6ee7b7">0</div><div class="lbl">Finalizados</div></div>
+      <div class="hstat"><div class="val" id="s-pct">0%</div><div class="lbl">Concluído</div></div>
+    </div>
+    <div id="sync-status"><div id="sync-dot"></div><span id="sync-txt">Pronto</span></div>
+    <button class="btn-new" onclick="addRow()">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      Nova empresa
+    </button>
+  </div>
+</header>
+
+<div id="config-banner">
+  ⚠️ <b>Banco de dados não configurado.</b> Dados salvos só neste navegador.
+  <a onclick="openCfg()">Configurar Google Sheets</a> para salvar na nuvem.
+  <span class="dismiss" onclick="hideBanner()">×</span>
+</div>
+
+<div class="toolbar" id="toolbar">
+  <input type="text" id="busca" placeholder="Buscar empresa..." oninput="renderTable()">
+  <select id="filtro" onchange="renderTable()">
+    <option value="todos">Todos</option>
+    <option value="andamento">Em andamento</option>
+    <option value="finalizado">Finalizados</option>
+  </select>
+  <button class="btn-cfg" onclick="openCfg()">
+    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    Configurar banco
+  </button>
+  <div class="toolbar-info" id="tbar-info"></div>
+</div>
+
+<div class="table-wrap" id="table-wrap">
+<table>
+<thead>
+<tr>
+  <!-- Ordem EXATA da planilha -->
+  <th class="g-fin th-fix">FINALIZADO</th>
+  <th class="g-emp th-fix" style="left:80px">RESP COMERCIAL</th>
+  <th class="g-contrato">RESP DOC</th>
+  <th class="g-contrato">DATA CONTRATO</th>
+  <th class="g-contrato">PGTO DO SINAL</th>
+  <th class="g-contrato">TIPO CONTRATO</th>
+  <th class="g-emp" style="min-width:220px">EMPRESA</th>
+  <th class="g-emp">NOME FANTASIA</th>
+  <th class="g-emp">BAIRRO</th>
+  <th class="g-docs">PLANILHA RECEBIDA</th>
+  <th class="g-docs">PROCURAÇÃO LIBERADA</th>
+  <th class="g-docs">CADASTRO PLANILHA NO SOC</th>
+  <th class="g-vistoria">DATA VISTORIA</th>
+  <th class="g-vistoria">NOME RESPONSÁVEL DA VISTORIA</th>
+  <th class="g-vistoria">CONTATO DO RESPONS DA VISTORIA</th>
+  <th class="g-nr1">CHECKLIST</th>
+  <th class="g-nr1">NR 1 - PSICO</th>
+  <th class="g-nr1">NR 1 - RELATÓRIO FINALIZADO</th>
+  <th class="g-nr1">CADASTRO GHE E RISCOS</th>
+  <th class="g-entrega">EMISSÃO PDF</th>
+  <th class="g-entrega">PGTO 2 PARCELA</th>
+  <th class="g-entrega">ENVIO PDF</th>
+  <th class="g-entrega">DATA REUNIÃO DE ENTREGA PDF</th>
+  <th class="g-entrega">ENVIO EVENTOS</th>
+  <th class="g-del"></th>
+</tr>
+</thead>
+<tbody id="tbody"></tbody>
+</table>
+<div class="add-row" onclick="addRow()">
+  <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  Adicionar nova empresa
+</div>
+</div>
+
+<!-- MODAL CONFIG -->
+<div class="modal-back" id="modal-cfg">
+<div class="modal">
+  <h2>⚙️ Configurar Google Sheets como banco</h2>
+  <p class="sub">Configure uma vez. Os dados ficam salvos na sua planilha Google e aparecem em qualquer computador.</p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <b>Crie uma planilha no Google Sheets</b>
+        <p>Acesse <a href="https://sheets.google.com" target="_blank" style="color:#1e40af">sheets.google.com</a>, crie uma planilha nova (ex: "Cronograma Atendimento").</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <b>Abra o Apps Script: Extensões → Apps Script</b>
+        <p>Apague o código que aparecer e cole o código abaixo:</p>
+        <code id="script-code" onclick="copyScript()" title="Clique para copiar">Clique para ver o código</code>
+        <p style="margin-top:5px"><a onclick="copyScript()" style="color:#1e40af;cursor:pointer;font-weight:600">📋 Clique para copiar o código</a></p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <b>Publique: Implantar → Nova implantação</b>
+        <p>Tipo: <b>App da Web</b> · Executar como: <b>Eu</b> · Quem tem acesso: <b>Qualquer pessoa</b> · Clique Implantar e autorize.</p>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <b>Cole a URL gerada aqui</b>
+        <input class="inp-url" id="inp-url" type="text" placeholder="https://script.google.com/macros/s/XXXXXXX/exec">
+      </div>
+    </div>
+  </div>
+  <div class="modal-btns">
+    <button class="btn-cancel2" onclick="closeCfg()">Cancelar</button>
+    <button class="btn-salvar" onclick="saveUrl()">Salvar e conectar</button>
+  </div>
+</div>
+</div>
+
+<div id="toast"></div>
+
+<!-- MODAL CONFIRMAÇÃO DELETE -->
+<div class="conf-back" id="conf-modal">
+  <div class="conf-box">
+    <h3>🗑️ Remover empresa?</h3>
+    <p id="conf-msg">Esta ação não pode ser desfeita.</p>
+    <div class="conf-btns">
+      <button class="conf-cancel" onclick="closeConf()">Cancelar</button>
+      <button class="conf-ok" onclick="confirmDelete()">Sim, remover</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const APPS_SCRIPT = `const SHEET_NAME = 'Dados';
+
+function doGet(e) {
+  if (e.parameter.action === 'load') return load();
+  return resp({ok:false});
+}
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (body.action === 'save') return save(body.records);
+  } catch(err) {}
+  return resp({ok:false});
+}
+function resp(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+function getSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_NAME);
+    sh.appendRow(['id','finalizado','respComercial','respDoc','dataContrato','pgtoSinal',
+      'tipoContrato','empresa','fantasia','bairro','planilha','procuracao','soc',
+      'dataVistoria','respVistoria','contatoVistoria','checklist','nr1psico',
+      'nr1rel','ghe','emissaoPdf','pgto2','envioPdf','dataReuniao','eventos']);
+  }
+  return sh;
+}
+function load() {
+  const sh = getSheet();
+  const data = sh.getDataRange().getValues();
+  const headers = data[0];
+  const records = data.slice(1).map(row => {
+    const obj = {};
+    headers.forEach((h,i) => {
+      obj[h] = row[i] === true ? true : row[i] === false ? false : String(row[i] || '');
+    });
+    obj.finalizado = obj.finalizado === true || obj.finalizado === 'true';
+    return obj;
+  });
+  return resp({ok:true, records});
+}
+function save(records) {
+  const sh = getSheet();
+  const headers = sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0];
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2,1,last-1,headers.length).clearContent();
+  if (!records.length) return resp({ok:true});
+  const rows = records.map(r => headers.map(h => r[h] !== undefined ? r[h] : ''));
+  sh.getRange(2,1,rows.length,headers.length).setValues(rows);
+  return resp({ok:true});
+}`;
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let records = [];
+let SCRIPT_URL = localStorage.getItem('cronograma_url') || '';
+let bannerHidden = localStorage.getItem('banner_hidden') === '1';
+let saveTimer = null;
+
+// Opções dos dropdowns — IGUAL à planilha
+const OPTS_STATUS  = ['','OK','NAO INFORMADO','NÃO TEM','XML','ENCERRADO','ANUAL'];
+const OPTS_PGTO    = ['','OK','NAO INFORMADO','ANUAL','PENDENTE'];
+const OPTS_TIPO    = ['','NAO INFORMADO','Mensal','Anual','Semestral','Outro'];
+
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ─── SYNC ─────────────────────────────────────────────────────────────────────
+function setSync(state, msg) {
+  document.getElementById('sync-dot').className = state;
+  document.getElementById('sync-txt').textContent = msg;
+}
+
+async function loadFromSheets() {
+  if (!SCRIPT_URL) { loadLocal(); return; }
+  setSync('syncing','Carregando...');
+  try {
+    const r = await fetch(SCRIPT_URL + '?action=load');
+    const data = await r.json();
+    if (data.ok) {
+      records = data.records;
+      saveLocal();
+      setSync('','Sincronizado ✓');
+      renderTable();
+    } else throw new Error();
+  } catch(e) { setSync('error','Erro — usando backup local'); loadLocal(); }
+}
+
+async function saveToSheets() {
+  saveLocal();
+  if (!SCRIPT_URL) return;
+  setSync('syncing','Salvando...');
+  try {
+    const r = await fetch(SCRIPT_URL, { method:'POST', body: JSON.stringify({action:'save', records}) });
+    const data = await r.json();
+    if (data.ok) setSync('','Salvo ✓');
+    else throw new Error();
+  } catch(e) { setSync('error','Erro ao salvar — backup local OK'); }
+}
+
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveToSheets, 1200); }
+function saveLocal() { localStorage.setItem('cronograma_bk', JSON.stringify(records)); }
+function loadLocal() {
+  try { const d = localStorage.getItem('cronograma_bk'); if (d) records = JSON.parse(d); } catch(e) {}
+  setSync('', SCRIPT_URL ? 'Offline — dados locais' : 'Sem banco configurado');
+  renderTable();
+}
+
+// ─── CONFIG MODAL ─────────────────────────────────────────────────────────────
+function openCfg() {
+  document.getElementById('script-code').textContent = APPS_SCRIPT;
+  document.getElementById('inp-url').value = SCRIPT_URL;
+  document.getElementById('modal-cfg').classList.add('open');
+}
+function closeCfg() { document.getElementById('modal-cfg').classList.remove('open'); }
+
+function copyScript() {
+  navigator.clipboard.writeText(APPS_SCRIPT)
+    .then(() => toast('Código copiado!'))
+    .catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = APPS_SCRIPT; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta); toast('Código copiado!');
+    });
+}
+
+async function saveUrl() {
+  const url = document.getElementById('inp-url').value.trim();
+  if (!url || !url.startsWith('https://script.google.com')) {
+    alert('URL inválida. Deve começar com https://script.google.com'); return;
+  }
+  SCRIPT_URL = url;
+  localStorage.setItem('cronograma_url', url);
+  hideBanner(); closeCfg();
+  toast('Conectando ao Google Sheets...');
+  await loadFromSheets();
+}
+
+function hideBanner() {
+  bannerHidden = true;
+  localStorage.setItem('banner_hidden','1');
+  document.getElementById('config-banner').style.display = 'none';
+  document.getElementById('toolbar').style.top = 'var(--header-h)';
+  document.getElementById('table-wrap').style.marginTop = 'calc(var(--header-h) + 46px)';
+}
+
+// ─── STATS ────────────────────────────────────────────────────────────────────
+function updateStats() {
+  const tot = records.length;
+  const fin = records.filter(r => r.finalizado).length;
+  document.getElementById('s-total').textContent = tot;
+  document.getElementById('s-and').textContent = tot - fin;
+  document.getElementById('s-fin').textContent = fin;
+  document.getElementById('s-pct').textContent = tot ? Math.round(fin/tot*100)+'%' : '0%';
+}
+
+// ─── FIELD HELPERS ────────────────────────────────────────────────────────────
+function selHtml(idx, field, opts) {
+  const val = records[idx][field] || '';
+  let h = `<select onchange="setField(${idx},'${field}',this.value)">`;
+  opts.forEach(o => h += `<option value="${o}"${o===val?' selected':''}>${o||'— —'}</option>`);
+  return h + '</select>';
+}
+function dateHtml(idx, field) {
+  const val = records[idx][field] || '';
+  return `<input type="date" value="${esc(val)}" onchange="setField(${idx},'${field}',this.value)">`;
+}
+function txtHtml(idx, field, ph) {
+  const val = records[idx][field] || '';
+  return `<input type="text" value="${esc(val)}" placeholder="${ph||''}" onchange="setField(${idx},'${field}',this.value)" onblur="setField(${idx},'${field}',this.value)">`;
+}
+function setField(idx, field, val) {
+  records[idx][field] = val;
+  updateStats();
+  scheduleSave();
+}
+
+// ─── ADD ROW ──────────────────────────────────────────────────────────────────
+function addRow() {
+  records.push({
+    id:uid(), finalizado:false,
+    respComercial:'', respDoc:'', dataContrato:'', pgtoSinal:'', tipoContrato:'',
+    empresa:'', fantasia:'', bairro:'',
+    planilha:'', procuracao:'', soc:'',
+    dataVistoria:'', respVistoria:'', contatoVistoria:'',
+    checklist:'', nr1psico:'', nr1rel:'', ghe:'',
+    emissaoPdf:'', pgto2:'', envioPdf:'', dataReuniao:'', eventos:''
+  });
+  renderTable();
+  scheduleSave();
+  setTimeout(() => {
+    const rows = document.querySelectorAll('#tbody tr');
+    if (rows.length) {
+      const last = rows[rows.length-1];
+      const inp = last.querySelector('input[type=text]');
+      if (inp) { inp.scrollIntoView({behavior:'smooth',block:'center'}); inp.focus(); }
+    }
+  }, 80);
+}
+
+// ─── RENDER ───────────────────────────────────────────────────────────────────
+function renderTable() {
+  const q = (document.getElementById('busca').value || '').toLowerCase();
+  const f = document.getElementById('filtro').value;
+
+  const visible = records.filter(r => {
+    const mq = !q || (r.empresa||'').toLowerCase().includes(q) || (r.fantasia||'').toLowerCase().includes(q);
+    const mf = f==='todos' || (f==='finalizado'&&r.finalizado) || (f==='andamento'&&!r.finalizado);
+    return mq && mf;
+  });
+
+  document.getElementById('tbar-info').textContent = `${visible.length} de ${records.length} empresa${records.length!==1?'s':''}`;
+  updateStats();
+
+  const tbody = document.getElementById('tbody');
+  if (visible.length === 0) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="24">Nenhuma empresa. Clique em <b>Nova empresa</b> para começar.</td></tr>`;
+    return;
+  }
+
+  // Ordem das colunas IGUAL à planilha original:
+  // FINALIZADO | RESP COMERCIAL | RESP DOC | DATA CONTRATO | PGTO DO SINAL | TIPO CONTRATO |
+  // EMPRESA | NOME FANTASIA | BAIRRO | PLANILHA RECEBIDA | PROCURAÇÃO LIBERADA |
+  // CADASTRO PLANILHA NO SOC | DATA VISTORIA | NOME RESPONSÁVEL DA VISTORIA |
+  // CONTATO DO RESPONS DA VISTORIA | CHECKLIST | NR 1 - PSICO | NR 1 - RELATÓRIO FINALIZADO |
+  // CADASTRO GHE E RISCOS | EMISSÃO PDF | PGTO 2 PARCELA | ENVIO PDF |
+  // DATA REUNIÃO DE ENTREGA PDF | ENVIO EVENTOS
+
+  tbody.innerHTML = visible.map(r => {
+    const idx = records.indexOf(r);
+    const fc = r.finalizado ? 'is-fin' : '';
+    return `<tr class="${fc}">
+      <td class="td-fin">
+        <input type="checkbox" ${r.finalizado?'checked':''} title="Finalizado"
+          onchange="setField(${idx},'finalizado',this.checked);this.closest('tr').classList.toggle('is-fin',this.checked)">
+      </td>
+      <td class="td-txt">${txtHtml(idx,'respComercial','Resp. Comercial')}</td>
+      <td class="td-txt">${txtHtml(idx,'respDoc','Resp. Doc.')}</td>
+      <td class="td-date">${dateHtml(idx,'dataContrato')}</td>
+      <td class="td-sel">${selHtml(idx,'pgtoSinal',OPTS_PGTO)}</td>
+      <td class="td-sel">${selHtml(idx,'tipoContrato',OPTS_TIPO)}</td>
+      <td class="td-emp">
+        <div class="emp-nome"><input type="text" value="${esc(r.empresa)}" placeholder="Nome da empresa"
+          onchange="setField(${idx},'empresa',this.value)" onblur="setField(${idx},'empresa',this.value)"></div>
+      </td>
+      <td class="td-txt">${txtHtml(idx,'fantasia','Nome fantasia')}</td>
+      <td class="td-txt">${txtHtml(idx,'bairro','Bairro')}</td>
+      <td class="td-sel">${selHtml(idx,'planilha',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'procuracao',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'soc',OPTS_STATUS)}</td>
+      <td class="td-date">${dateHtml(idx,'dataVistoria')}</td>
+      <td class="td-txt">${txtHtml(idx,'respVistoria','Nome responsável')}</td>
+      <td class="td-txt">${txtHtml(idx,'contatoVistoria','Telefone / email')}</td>
+      <td class="td-sel">${selHtml(idx,'checklist',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'nr1psico',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'nr1rel',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'ghe',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'emissaoPdf',OPTS_STATUS)}</td>
+      <td class="td-sel">${selHtml(idx,'pgto2',OPTS_PGTO)}</td>
+      <td class="td-sel">${selHtml(idx,'envioPdf',OPTS_STATUS)}</td>
+      <td class="td-date">${dateHtml(idx,'dataReuniao')}</td>
+      <td class="td-evt">${txtHtml(idx,'eventos','Ex: ENVIO COND 10/01/2025')}</td>
+      <td class="td-del"><button class="btn-del" onclick="askDelete(${idx})" title="Remover empresa">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._t); t._t = setTimeout(() => t.style.display='none', 2200);
+}
+
+// ─── DELETE ───────────────────────────────────────────────────────────────────
+let deleteIdx = null;
+function askDelete(idx) {
+  deleteIdx = idx;
+  const nome = records[idx].empresa || 'empresa sem nome';
+  document.getElementById('conf-msg').textContent = `Remover "${nome}"? Esta ação não pode ser desfeita.`;
+  document.getElementById('conf-modal').classList.add('open');
+}
+function closeConf() { document.getElementById('conf-modal').classList.remove('open'); deleteIdx = null; }
+function confirmDelete() {
+  if (deleteIdx === null) return;
+  records.splice(deleteIdx, 1);
+  closeConf();
+  scheduleSave();
+  renderTable();
+  toast('Empresa removida.');
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+(function init() {
+  // ajusta posição da toolbar e tabela
+  if (SCRIPT_URL || bannerHidden) {
+    hideBanner();
+  } else {
+    document.getElementById('toolbar').style.top = 'calc(var(--header-h) + 44px)';
+    document.getElementById('table-wrap').style.marginTop = 'calc(var(--header-h) + 44px + 46px)';
+  }
+  if (SCRIPT_URL) { loadFromSheets(); }
+  else { loadLocal(); }
+})();
+</script>
+</body>
+</html>
